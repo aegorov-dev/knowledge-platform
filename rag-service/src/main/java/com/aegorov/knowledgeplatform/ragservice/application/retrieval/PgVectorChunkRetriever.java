@@ -27,6 +27,7 @@ public class PgVectorChunkRetriever implements ChunkRetriever {
             FROM indexing_service.document_chunks c
             LEFT JOIN indexing_service.indexed_documents d ON d.document_id = c.document_id
             WHERE c.embedding IS NOT NULL
+              AND d.owner_id = :ownerId
             ORDER BY c.embedding <=> CAST(:queryEmbedding AS vector)
             LIMIT :topK
             """;
@@ -38,9 +39,10 @@ public class PgVectorChunkRetriever implements ChunkRetriever {
     }
 
     @Override
-    public List<RetrievedChunk> search(float[] queryEmbedding, int topK) {
+    public List<RetrievedChunk> search(float[] queryEmbedding, int topK, String ownerId) {
         return jdbcClient.sql(SEARCH_SQL)
                 .param("queryEmbedding", toVectorLiteral(queryEmbedding))
+                .param("ownerId", ownerId)
                 .param("topK", topK)
                 .query((rs, rowNum) -> new RetrievedChunk(
                         rs.getObject("document_id", UUID.class),

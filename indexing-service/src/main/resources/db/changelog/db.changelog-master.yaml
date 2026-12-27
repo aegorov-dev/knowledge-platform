@@ -140,3 +140,25 @@ databaseChangeLog:
         - sql:
             sql: ALTER TABLE indexing_service.document_chunks ADD COLUMN embedding vector(768)
 
+
+  - changeSet:
+      id: 006-add-indexed-document-owner
+      author: aegorov
+      changes:
+        - addColumn:
+            schemaName: indexing_service
+            tableName: indexed_documents
+            columns:
+              - column:
+                  name: owner_id
+                  type: VARCHAR(64)
+                  defaultValue: legacy
+                  constraints:
+                    nullable: false
+        - createIndex:
+            schemaName: indexing_service
+            tableName: indexed_documents
+            indexName: idx_indexed_documents_owner
+            columns:
+              - column:
+                  name: owner_id

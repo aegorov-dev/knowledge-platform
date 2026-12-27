@@ -29,6 +29,7 @@ public class DocumentIndexingService {
     private final DocumentChunkRepository documentChunkRepository;
     private final DocumentChunkWriter documentChunkWriter;
     private final Clock clock;
+    private final DemoAccountStatusRepository demoAccounts;
 
     @Transactional
     public void index(DocumentUploadedV1 event) {
@@ -38,12 +39,19 @@ public class DocumentIndexingService {
         }
 
         Instant now = clock.instant();
+        if (!demoAccounts.isActive(event.ownerId(), now)) {
+            log.info("Skipping document {} because its temporary account has expired", event.documentId());
+            return;
+        }
+
         IndexedDocumentEntity indexedDocument = indexedDocumentRepository.findById(event.documentId())
                 .orElseGet(() -> IndexedDocumentEntity.builder()
                         .documentId(event.documentId())
+                        .ownerId(event.ownerId())
                         .build());
 
         indexedDocument
+                .setOwnerId(event.ownerId())
                 .setFileName(event.fileName())
                 .setContentType(event.contentType())
                 .setStorageKey(event.storageKey())

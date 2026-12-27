@@ -29,6 +29,9 @@ public class DocumentEntity {
     @Column(name = "file_name", nullable = false)
     private String fileName;
 
+    @Column(name = "owner_id", nullable = false, length = 64)
+    private String ownerId;
+
     @Column(name = "content_type", nullable = false)
     private String contentType;
 

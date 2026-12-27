@@ -3,12 +3,93 @@
 const $ = (id) => document.getElementById(id);
 
 let conversationId = null;
+let credentials = null;
 
 function authHeader() {
-  const [u, p] = $("user").value.split(":");
-  $("whoami").textContent = `signed in as ${u}`;
-  return "Basic " + btoa(`${u}:${p}`);
+  if (!credentials) return undefined;
+  return "Basic " + btoa(`${credentials.username}:${credentials.password}`);
 }
+
+function showStatus(message, type = "") {
+  const status = $("authStatus");
+  status.className = `status ${type}`;
+  status.textContent = message;
+}
+
+async function signIn(username, password) {
+  const response = await fetch("/api/v1/auth/me", {
+    headers: { Authorization: "Basic " + btoa(`${username}:${password}`) },
+  });
+  if (!response.ok) throw new Error(response.status === 401 ? "Неверный логин или пароль." : `Ошибка входа (${response.status}).`);
+  const account = await response.json();
+  credentials = { username, password };
+  $("whoami").textContent = `Вы вошли как ${account.username}. Аккаунт действует до ${new Date(account.expiresAt).toLocaleString("ru-RU")}.`;
+  $("authPanel").hidden = true;
+  $("appPanel").hidden = false;
+  $("credentialsNotice").hidden = true;
+  showStatus("");
+}
+
+$("loginForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("loginBtn").disabled = true;
+  try {
+    await signIn($("username").value.trim(), $("password").value);
+  } catch (error) {
+    showStatus(error.message, "error");
+  } finally {
+    $("loginBtn").disabled = false;
+  }
+});
+
+$("createAccount").addEventListener("click", async () => {
+  const button = $("createAccount");
+  button.disabled = true;
+  showStatus("Создаём временный аккаунт…");
+  try {
+    const response = await fetch("/api/v1/auth/temporary", { method: "POST" });
+    if (!response.ok) throw new Error(`Не удалось создать аккаунт (${response.status}).`);
+    const account = await response.json();
+    $("username").value = account.username;
+    $("password").value = account.password;
+    $("createdUsername").value = account.username;
+    $("createdPassword").value = account.password;
+    $("credentialsNotice").hidden = false;
+    showStatus("Аккаунт создан. Сохраните логин и пароль, затем нажмите «Войти».", "ok");
+    $("createdUsername").focus();
+  } catch (error) {
+    showStatus(error.message, "error");
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("copyCredentials").addEventListener("click", async () => {
+  const text = `Логин: ${$("createdUsername").value}\nПароль: ${$("createdPassword").value}`;
+  try {
+    await navigator.clipboard.writeText(text);
+    $("copyStatus").className = "status small ok";
+    $("copyStatus").textContent = "Данные скопированы.";
+  } catch {
+    $("copyStatus").className = "status small error";
+    $("copyStatus").textContent = "Не удалось скопировать. Выделите логин и пароль и скопируйте вручную.";
+  }
+});
+
+$("logoutBtn").addEventListener("click", () => {
+  credentials = null;
+  conversationId = null;
+  $("appPanel").hidden = true;
+  $("authPanel").hidden = false;
+  $("loginForm").reset();
+  $("createdUsername").value = "";
+  $("createdPassword").value = "";
+  $("credentialsNotice").hidden = true;
+  $("answer").textContent = "";
+  $("sources").replaceChildren();
+  $("timings").textContent = "";
+  showStatus("");
+});
 
 function setConversation(id) {
   conversationId = id;
@@ -38,7 +119,7 @@ $("uploadForm").addEventListener("submit", async (e) => {
       status.textContent = `Accepted (documentId ${json.id ?? "?"}). Indexing…`;
     } else if (res.status === 401 || res.status === 403) {
       status.className = "status error";
-      status.textContent = `Not authorized (${res.status}). Only admin may upload.`;
+      status.textContent = `Нет доступа (${res.status}). Войдите в аккаунт заново.`;
     } else {
       status.className = "status error";
       status.textContent = `Upload failed (${res.status}): ${await res.text()}`;
@@ -146,5 +227,3 @@ function escapeHtml(str) {
   return (str || "").replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
-
-authHeader();

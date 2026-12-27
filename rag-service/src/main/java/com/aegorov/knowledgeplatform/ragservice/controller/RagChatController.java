@@ -58,8 +58,8 @@ public class RagChatController {
 
     @PostMapping(value = "/search", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
-    public Mono<List<SourceRef>> search(@Valid @RequestBody SearchRequest request) {
-        return ragChatService.search(request.question(), request.topK());
+    public Mono<List<SourceRef>> search(Principal principal, @Valid @RequestBody SearchRequest request) {
+        return ragChatService.search(userId(principal), request.question(), request.topK());
     }
 
     private String toNdjsonLine(RagChatChunk chunk) {

@@ -45,6 +45,8 @@ class DocumentIndexingServiceTest {
     private DocumentChunkRepository documentChunkRepository;
     @Mock
     private DocumentChunkWriter documentChunkWriter;
+    @Mock
+    private DemoAccountStatusRepository demoAccounts;
     @Spy
     private final Clock clock = Clock.fixed(NOW, ZoneId.of("UTC"));
 
@@ -60,6 +62,7 @@ class DocumentIndexingServiceTest {
                 CONTENT_TYPE,
                 1024L,
                 STORAGE_KEY,
+                "demo-test",
                 NOW
         );
         byte[] rawBytes = "pdf-content".getBytes();
@@ -68,6 +71,7 @@ class DocumentIndexingServiceTest {
         float[] embedding = new float[]{0.1f, 0.2f, 0.3f};
 
         when(indexedDocumentRepository.existsByLastEventId(EVENT_ID)).thenReturn(false);
+        when(demoAccounts.isActive("demo-test", NOW)).thenReturn(true);
         when(indexedDocumentRepository.findById(DOCUMENT_ID)).thenReturn(Optional.empty());
         when(storageReader.read(STORAGE_KEY)).thenReturn(rawBytes);
         when(textExtractor.extract(rawBytes, CONTENT_TYPE, FILE_NAME)).thenReturn(extractedText);
@@ -86,10 +90,24 @@ class DocumentIndexingServiceTest {
                         doc.getFileName().equals(FILE_NAME) &&
                         doc.getContentType().equals(CONTENT_TYPE) &&
                         doc.getStorageKey().equals(STORAGE_KEY) &&
+                        doc.getOwnerId().equals("demo-test") &&
                         doc.getStatus() == IndexingStatus.INDEXED &&
                         doc.getChunkCount() == 2 &&
                         doc.getIndexedAt().equals(NOW) &&
                         doc.getLastEventId().equals(EVENT_ID)
         ));
+    }
+
+    @Test
+    void skipsDocumentsForExpiredOrMissingAccounts() {
+        var event = new DocumentUploadedV1(EVENT_ID, DOCUMENT_ID, FILE_NAME, CONTENT_TYPE,
+                1024L, STORAGE_KEY, "expired-demo", NOW);
+        when(indexedDocumentRepository.existsByLastEventId(EVENT_ID)).thenReturn(false);
+        when(demoAccounts.isActive("expired-demo", NOW)).thenReturn(false);
+
+        documentIndexingService.index(event);
+
+        org.mockito.Mockito.verifyNoInteractions(storageReader);
+        org.mockito.Mockito.verify(indexedDocumentRepository, org.mockito.Mockito.never()).save(any());
     }
 }

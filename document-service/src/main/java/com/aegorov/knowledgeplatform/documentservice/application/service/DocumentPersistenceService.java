@@ -36,6 +36,13 @@ public class DocumentPersistenceService {
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
+    /** Compatibility path for internal callers that predate account ownership. */
+    @Transactional
+    public DocumentUploadResponse createDocument(UUID documentId, String fileName, String contentType, long size,
+            String storageKey) {
+        return createDocument(documentId, fileName, contentType, size, storageKey, "legacy");
+    }
+
     @Transactional
     @Retryable(
             retryFor = {
@@ -52,19 +59,21 @@ public class DocumentPersistenceService {
             )
     )
     public DocumentUploadResponse createDocument(UUID documentId, String fileName, String contentType, long size,
-            String storageKey
+            String storageKey, String ownerId
     ) {
         Instant now = clock.instant();
-        var document = documentRepository.findByFileName(fileName)
+        var document = documentRepository.findByOwnerIdAndFileName(ownerId, fileName)
                 .map(existing -> existing
                         .setContentType(contentType)
                         .setSize(size)
                         .setStatus(DocumentStatus.UPLOADED)
                         .setStorageKey(storageKey)
+                        .setOwnerId(ownerId)
                         .setUpdatedAt(now))
                 .orElseGet(() -> DocumentEntity.builder()
                         .id(documentId)
                         .fileName(fileName)
+                        .ownerId(ownerId)
                         .contentType(contentType)
                         .size(size)
                         .status(DocumentStatus.UPLOADED)
@@ -83,6 +92,7 @@ public class DocumentPersistenceService {
                 .contentType(contentType)
                 .size(size)
                 .storageKey(storageKey)
+                .ownerId(ownerId)
                 .occurredAt(now)
                 .build();
 
@@ -104,13 +114,18 @@ public class DocumentPersistenceService {
     }
 
     @Transactional(readOnly = true)
-    public UploadTarget resolveUploadTarget(String fileName) {
-        return documentRepository.findByFileName(fileName)
+    public UploadTarget resolveUploadTarget(String fileName, String ownerId) {
+        return documentRepository.findByOwnerIdAndFileName(ownerId, fileName)
                 .map(document -> UploadTarget.builder()
                         .documentId(document.getId())
                         .storageKey(document.getStorageKey())
                         .build())
                 .orElseGet(() -> UploadTarget.builder().documentId(UUID.randomUUID()).build());
+    }
+
+    @Transactional(readOnly = true)
+    public UploadTarget resolveUploadTarget(String fileName) {
+        return resolveUploadTarget(fileName, "legacy");
     }
 
     private String serialize(DocumentUploadedV1 eventPayload) {

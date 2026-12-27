@@ -7,5 +7,9 @@ import java.util.UUID;
 
 public interface DocumentRepository extends JpaRepository<DocumentEntity, UUID> {
 
-    Optional<DocumentEntity> findByFileName(String fileName);
+    Optional<DocumentEntity> findByOwnerIdAndFileName(String ownerId, String fileName);
+
+    java.util.List<DocumentEntity> findByOwnerId(String ownerId);
+
+    void deleteByOwnerId(String ownerId);
 }

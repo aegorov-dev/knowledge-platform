@@ -13,6 +13,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 import com.aegorov.knowledgeplatform.ragservice.TestcontainersConfiguration;
@@ -29,6 +30,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 class RagChatWebSecurityTest {
 
     private static final String QUESTION = "What are common interview questions about Java?";
+    private static final String USER_ONE = "demo-one";
+    private static final String USER_TWO = "demo-two";
+    private static final UUID DOC_ONE = UUID.fromString("aaaaaaaa-0000-0000-0000-000000000001");
+    private static final UUID DOC_TWO = UUID.fromString("bbbbbbbb-0000-0000-0000-000000000002");
 
     private final StubEmbeddingModel embeddingModel = new StubEmbeddingModel(768);
 
@@ -39,6 +44,9 @@ class RagChatWebSecurityTest {
 
     @Autowired
     private JdbcClient jdbcClient;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
 
     @BeforeEach
     void setUp() {
@@ -51,7 +59,8 @@ class RagChatWebSecurityTest {
         jdbcClient.sql("""
                 CREATE TABLE IF NOT EXISTS indexing_service.indexed_documents (
                     document_id UUID PRIMARY KEY,
-                    file_name VARCHAR(255) NOT NULL
+                    file_name VARCHAR(255) NOT NULL,
+                    owner_id VARCHAR(64) NOT NULL DEFAULT 'legacy'
                 )
                 """).update();
         jdbcClient.sql("""
@@ -65,7 +74,13 @@ class RagChatWebSecurityTest {
                 )
                 """).update();
         jdbcClient.sql("TRUNCATE indexing_service.document_chunks").update();
-        insertChunk(UUID.randomUUID(), QUESTION);
+        jdbcClient.sql("TRUNCATE indexing_service.indexed_documents").update();
+        jdbcClient.sql("CREATE TABLE IF NOT EXISTS public.demo_accounts (username VARCHAR(64) PRIMARY KEY, password_hash VARCHAR(100) NOT NULL, created_at TIMESTAMP WITH TIME ZONE NOT NULL, expires_at TIMESTAMP WITH TIME ZONE NOT NULL)").update();
+        jdbcClient.sql("DELETE FROM public.demo_accounts").update();
+        insertAccount(USER_ONE, "one-password");
+        insertAccount(USER_TWO, "two-password");
+        insertChunk(DOC_ONE, QUESTION, USER_ONE);
+        insertChunk(DOC_TWO, QUESTION, USER_TWO);
     }
 
     @Test
@@ -80,19 +95,33 @@ class RagChatWebSecurityTest {
     @Test
     void authenticatedUserCanSearch() {
         webTestClient.post().uri("/api/v1/rag/search")
-                .headers(headers -> headers.setBasicAuth("user", "user"))
+                .headers(headers -> headers.setBasicAuth(USER_ONE, "one-password"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue("{\"question\":\"%s\"}".formatted(QUESTION))
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$[0].documentId").exists();
+                .jsonPath("$.length()").isEqualTo(1)
+                .jsonPath("$[0].documentId").isEqualTo(DOC_ONE.toString());
+    }
+
+    @Test
+    void searchNeverReturnsAnotherAccountsDocuments() {
+        webTestClient.post().uri("/api/v1/rag/search")
+                .headers(headers -> headers.setBasicAuth(USER_TWO, "two-password"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"question\":\"%s\"}".formatted(QUESTION))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.length()").isEqualTo(1)
+                .jsonPath("$[0].documentId").isEqualTo(DOC_TWO.toString());
     }
 
     @Test
     void authenticatedUserCanChatAndReceivesStreamedProtocol() {
         String body = webTestClient.post().uri("/api/v1/rag/chat")
-                .headers(headers -> headers.setBasicAuth("admin", "admin"))
+                .headers(headers -> headers.setBasicAuth(USER_ONE, "one-password"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .accept(MediaType.APPLICATION_NDJSON)
                 .bodyValue("{\"question\":\"%s\"}".formatted(QUESTION))
@@ -111,14 +140,31 @@ class RagChatWebSecurityTest {
     @Test
     void blankQuestionIsRejected() {
         webTestClient.post().uri("/api/v1/rag/chat")
-                .headers(headers -> headers.setBasicAuth("user", "user"))
+                .headers(headers -> headers.setBasicAuth(USER_ONE, "one-password"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue("{\"question\":\"  \"}")
                 .exchange()
                 .expectStatus().isBadRequest();
     }
 
-    private void insertChunk(UUID documentId, String content) {
+    private void insertAccount(String username, String password) {
+        jdbcClient.sql("""
+                        INSERT INTO public.demo_accounts (username, password_hash, created_at, expires_at)
+                        VALUES (:username, :hash, :createdAt, :expiresAt)
+                        """)
+                .param("username", username)
+                .param("hash", passwordEncoder.encode(password))
+                .param("createdAt", OffsetDateTime.now(ZoneOffset.UTC))
+                .param("expiresAt", OffsetDateTime.now(ZoneOffset.UTC).plusDays(1))
+                .update();
+    }
+
+    private void insertChunk(UUID documentId, String content, String ownerId) {
+        jdbcClient.sql("INSERT INTO indexing_service.indexed_documents (document_id, file_name, owner_id) VALUES (:documentId, :fileName, :ownerId)")
+                .param("documentId", documentId)
+                .param("fileName", documentId + ".txt")
+                .param("ownerId", ownerId)
+                .update();
         jdbcClient.sql("""
                         INSERT INTO indexing_service.document_chunks
                             (id, document_id, chunk_index, content, embedding, created_at)

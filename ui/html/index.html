@@ -1,59 +1,81 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Knowledge Platform — Demo</title>
+  <title>Knowledge Platform — демо</title>
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
-  <header>
-    <h1>Knowledge Platform</h1>
-    <div class="auth">
-      <label>Demo user
-        <select id="user">
-          <option value="admin:admin">admin (ROLE_ADMIN)</option>
-          <option value="user:user">user (ROLE_USER)</option>
-        </select>
-      </label>
-      <span id="whoami" class="muted">not signed in</span>
-    </div>
-  </header>
+  <header><h1>Knowledge Platform</h1><span class="muted">Демо RAG ассистент</span></header>
 
   <main>
+    <section class="auth-card panel" id="authPanel">
+      <p class="eyebrow">ДЕМО-ДОСТУП</p>
+      <h2>Войдите в ассистент</h2>
+      <p class="muted">Используйте временный аккаунт или создайте новый. Личные данные не нужны.</p>
+      <form id="loginForm" class="auth-form">
+        <label for="username">Логин</label>
+        <input id="username" name="username" type="text" autocomplete="username" required />
+        <label for="password">Пароль</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required />
+        <button type="submit" id="loginBtn">Войти</button>
+      </form>
+      <div class="auth-divider"><span>или</span></div>
+      <button type="button" class="secondary" id="createAccount">Создать временный аккаунт</button>
+      <section id="credentialsNotice" class="credentials-notice" hidden aria-live="polite">
+        <h3>Сохраните данные для входа</h3>
+        <p class="muted small">Пароль больше не будет показан после закрытия этой страницы.</p>
+        <label for="createdUsername">Логин</label>
+        <input id="createdUsername" type="text" readonly />
+        <label for="createdPassword">Пароль</label>
+        <input id="createdPassword" type="text" readonly />
+        <button type="button" class="secondary" id="copyCredentials">Скопировать данные</button>
+        <p id="copyStatus" class="status small" role="status"></p>
+      </section>
+      <p class="muted small">Аккаунт и загруженные файлы удаляются примерно через 24 часа.</p>
+      <p id="authStatus" class="status" role="status"></p>
+    </section>
+
+    <div id="appPanel" hidden>
+    <section class="welcome panel">
+      <div><p class="eyebrow">ВАШЕ ПРОСТРАНСТВО</p><h2>Здравствуйте!</h2><p id="whoami" class="muted"></p></div>
+      <button type="button" class="secondary" id="logoutBtn">Выйти</button>
+    </section>
     <section class="panel">
-      <h2>1. Upload a document <span class="muted">(admin only)</span></h2>
+      <h2>1. Загрузите документ</h2>
       <form id="uploadForm">
         <input type="file" id="file" required />
-        <button type="submit">Upload</button>
+        <button type="submit">Загрузить</button>
       </form>
       <p id="uploadStatus" class="status"></p>
-      <p class="muted">After upload, wait a few seconds for indexing (Kafka → embeddings → pgvector).</p>
+      <p class="muted">После загрузки подождите несколько секунд, пока документ индексируется.</p>
     </section>
 
     <section class="panel">
-      <h2>2. Ask a question</h2>
+      <h2>2. Задайте вопрос</h2>
       <form id="chatForm">
-        <input type="text" id="question" placeholder="Ask about the uploaded documents…" required />
-        <button type="submit" id="askBtn">Ask</button>
+        <input type="text" id="question" placeholder="Спросите о загруженных документах…" required />
+        <button type="submit" id="askBtn">Спросить</button>
       </form>
-      <p class="muted">Conversation: <span id="conversationId">new</span>
-        <button id="resetConv" type="button" class="link">reset</button></p>
+      <p class="muted">Диалог: <span id="conversationId">новый</span>
+        <button id="resetConv" type="button" class="link">начать заново</button></p>
     </section>
 
     <section class="grid">
       <div class="panel answer">
-        <h3>Answer</h3>
+        <h3>Ответ</h3>
         <div id="answer" class="answer-body"></div>
         <p id="chatError" class="status error"></p>
       </div>
       <div class="panel">
-        <h3>Sources</h3>
+        <h3>Источники</h3>
         <ol id="sources" class="sources"></ol>
-        <h3>Timings</h3>
+        <h3>Время ответа</h3>
         <pre id="timings" class="timings"></pre>
       </div>
     </section>
+    </div>
   </main>
 
   <script src="js/app.js"></script>

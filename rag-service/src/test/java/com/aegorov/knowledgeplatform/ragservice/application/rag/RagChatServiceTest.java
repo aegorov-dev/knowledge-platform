@@ -52,7 +52,7 @@ class RagChatServiceTest {
         when(chatMemoryProvider.getConversationMessages(CONVERSATION_ID, USER))
                 .thenReturn(new ConversationHistoryResponse(CONVERSATION_ID, List.of()));
         when(embeddingModel.embed(any())).thenReturn(new float[768]);
-        when(chunkRetriever.search(any(), anyInt()))
+        when(chunkRetriever.search(any(), anyInt(), eq(USER)))
                 .thenReturn(List.of(new RetrievedChunk(DOC_ID, 1, "relevant chunk text", 0.87)));
         when(chatLlm.stream(any())).thenReturn(Flux.just("Hello ", "world"));
     }
@@ -69,6 +69,7 @@ class RagChatServiceTest {
 
         verify(chatMemoryProvider).appendMessage(CONVERSATION_ID, USER, MessageRole.USER, "What is this?");
         verify(chatMemoryProvider).appendMessage(CONVERSATION_ID, USER, MessageRole.ASSISTANT, "Hello world");
+        verify(chunkRetriever).search(any(), eq(5), eq(USER));
     }
 
     @Test

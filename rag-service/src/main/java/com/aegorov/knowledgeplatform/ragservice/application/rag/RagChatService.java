@@ -67,10 +67,14 @@ public class RagChatService {
     }
 
     public Mono<List<SourceRef>> search(String question, Integer topK) {
+        return search("legacy", question, topK);
+    }
+
+    public Mono<List<SourceRef>> search(String ownerId, String question, Integer topK) {
         int effectiveTopK = (topK == null || topK <= 0) ? ragProperties.topK() : topK;
         return Mono.fromCallable(() -> {
                     float[] embedding = embeddingModel.embed(question);
-                    return chunkRetriever.search(embedding, effectiveTopK).stream()
+                    return chunkRetriever.search(embedding, effectiveTopK, ownerId).stream()
                             .map(this::toSourceRef)
                             .toList();
                 })
@@ -94,7 +98,7 @@ public class RagChatService {
         long embeddingMs = millisSince(embedStart);
 
         long retrievalStart = System.nanoTime();
-        List<RetrievedChunk> chunks = chunkRetriever.search(embedding, ragProperties.topK()).stream()
+        List<RetrievedChunk> chunks = chunkRetriever.search(embedding, ragProperties.topK(), userId).stream()
                 .map(chunk -> chunk.withLink(ragProperties.linkFor(chunk.documentId())))
                 .toList();
         long retrievalMs = millisSince(retrievalStart);

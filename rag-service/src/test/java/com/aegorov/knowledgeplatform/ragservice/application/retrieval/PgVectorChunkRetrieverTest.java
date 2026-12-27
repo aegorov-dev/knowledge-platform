@@ -48,7 +48,8 @@ class PgVectorChunkRetrieverTest {
         jdbcClient.sql("""
                 CREATE TABLE IF NOT EXISTS indexing_service.indexed_documents (
                     document_id UUID PRIMARY KEY,
-                    file_name VARCHAR(255) NOT NULL
+                    file_name VARCHAR(255) NOT NULL,
+                    owner_id VARCHAR(64) NOT NULL DEFAULT 'legacy'
                 )
                 """).update();
         jdbcClient.sql("""

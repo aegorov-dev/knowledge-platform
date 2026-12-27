@@ -13,6 +13,7 @@ public record DocumentUploadedV1(
         String contentType,
         long size,
         String storageKey,
+        String ownerId,
         Instant occurredAt
 ) {
 }

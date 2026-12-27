@@ -5,6 +5,9 @@ import com.aegorov.knowledgeplatform.documentservice.application.service.Documen
 import com.aegorov.knowledgeplatform.documentservice.messaging.OutboxPublisherService;
 import com.aegorov.knowledgeplatform.documentservice.persistence.DocumentRepository;
 import com.aegorov.knowledgeplatform.documentservice.persistence.OutboxEventRepository;
+import com.aegorov.knowledgeplatform.documentservice.persistence.TemporaryAccountEntity;
+import com.aegorov.knowledgeplatform.documentservice.persistence.TemporaryAccountRepository;
+import com.aegorov.knowledgeplatform.documentservice.application.service.ExpiredDemoAccountCleanup;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -20,7 +23,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.kafka.KafkaContainer;
 
@@ -29,12 +34,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Properties;
 import java.util.UUID;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -53,6 +62,8 @@ class DocumentServiceIntegrationTest {
 
     private static final String ENDPOINT = "/api/v1/documents";
     private static final String TOPIC = "knowledge.documents.v1";
+    private static final String DEMO_USER = "demo-test-account";
+    private static final String DEMO_PASSWORD = "test-demo-password";
 
     @Autowired
     MockMvc mockMvc;
@@ -62,6 +73,18 @@ class DocumentServiceIntegrationTest {
 
     @Autowired
     OutboxEventRepository outboxEventRepository;
+
+    @Autowired
+    TemporaryAccountRepository temporaryAccountRepository;
+
+    @Autowired
+    ExpiredDemoAccountCleanup expiredDemoAccountCleanup;
+
+    @Autowired
+    PasswordEncoder passwordEncoder;
+
+    @Autowired
+    JdbcClient jdbcClient;
 
     @Autowired
     OutboxPublisherService outboxPublisherService;
@@ -79,7 +102,16 @@ class DocumentServiceIntegrationTest {
     void cleanState() throws IOException {
         outboxEventRepository.deleteAll();
         documentRepository.deleteAll();
+        temporaryAccountRepository.deleteAll();
+        jdbcClient.sql("CREATE SCHEMA IF NOT EXISTS indexing_service").update();
+        jdbcClient.sql("CREATE TABLE IF NOT EXISTS indexing_service.indexed_documents (document_id UUID PRIMARY KEY, owner_id VARCHAR(64) NOT NULL)").update();
+        jdbcClient.sql("DELETE FROM indexing_service.indexed_documents").update();
+        jdbcClient.sql("CREATE SCHEMA IF NOT EXISTS rag_service").update();
+        jdbcClient.sql("CREATE TABLE IF NOT EXISTS rag_service.rag_conversations (id UUID PRIMARY KEY, user_id VARCHAR(64) NOT NULL)").update();
+        jdbcClient.sql("DELETE FROM rag_service.rag_conversations").update();
         deleteStorageRoot(Path.of("target/test-storage"));
+        temporaryAccountRepository.save(new TemporaryAccountEntity(DEMO_USER,
+                passwordEncoder.encode(DEMO_PASSWORD), Instant.now(), Instant.now().plus(Duration.ofDays(1))));
     }
 
     @Test
@@ -91,7 +123,7 @@ class DocumentServiceIntegrationTest {
                 "pdf-content".getBytes(StandardCharsets.UTF_8)
         );
 
-        var result = mockMvc.perform(multipart(ENDPOINT).file(file).with(httpBasic("admin", "admin")))
+        var result = mockMvc.perform(multipart(ENDPOINT).file(file).with(httpBasic(DEMO_USER, DEMO_PASSWORD)))
                 .andExpect(status().isAccepted())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.fileName").value("architecture.pdf"))
@@ -106,11 +138,13 @@ class DocumentServiceIntegrationTest {
         var document = documentRepository.findById(documentId).orElseThrow();
         Assertions.assertThat(document.getFileName()).isEqualTo("architecture.pdf");
         Assertions.assertThat(outboxEventRepository.findAll()).hasSize(1);
+        Assertions.assertThat(document.getOwnerId()).isEqualTo(DEMO_USER);
+        Assertions.assertThat(outboxEventRepository.findAll().getFirst().getPayload()).contains(DEMO_USER);
         Assertions.assertThat(Files.exists(Path.of("target/test-storage").resolve(document.getStorageKey()))).isTrue();
     }
 
     @Test
-    void rejectsUploadForNonAdminRole() throws Exception {
+    void rejectsUploadForUnknownAccount() throws Exception {
         MockMultipartFile file = new MockMultipartFile(
                 "file",
                 "architecture.pdf",
@@ -118,8 +152,8 @@ class DocumentServiceIntegrationTest {
                 "pdf-content".getBytes(StandardCharsets.UTF_8)
         );
 
-        mockMvc.perform(multipart(ENDPOINT).file(file).with(httpBasic("user", "user")))
-                .andExpect(status().isForbidden());
+        mockMvc.perform(multipart(ENDPOINT).file(file).with(httpBasic("admin", "admin")))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -131,7 +165,7 @@ class DocumentServiceIntegrationTest {
                 new byte[] {1, 2, 3}
         );
 
-        mockMvc.perform(multipart(ENDPOINT).file(file).with(httpBasic("admin", "admin")))
+        mockMvc.perform(multipart(ENDPOINT).file(file).with(httpBasic(DEMO_USER, DEMO_PASSWORD)))
                 .andExpect(status().isUnsupportedMediaType())
                 .andExpect(jsonPath("$.status").value(415));
 
@@ -148,7 +182,7 @@ class DocumentServiceIntegrationTest {
                 new byte[2048]
         );
 
-        mockMvc.perform(multipart(ENDPOINT).file(file).with(httpBasic("admin", "admin")))
+        mockMvc.perform(multipart(ENDPOINT).file(file).with(httpBasic(DEMO_USER, DEMO_PASSWORD)))
                 .andExpect(status().isPayloadTooLarge())
                 .andExpect(jsonPath("$.status").value(413));
 
@@ -165,7 +199,7 @@ class DocumentServiceIntegrationTest {
                 "pdf-content".getBytes(StandardCharsets.UTF_8)
         );
 
-        var result = mockMvc.perform(multipart(ENDPOINT).file(file).with(httpBasic("admin", "admin")))
+        var result = mockMvc.perform(multipart(ENDPOINT).file(file).with(httpBasic(DEMO_USER, DEMO_PASSWORD)))
                 .andExpect(status().isAccepted())
                 .andReturn();
 
@@ -201,10 +235,10 @@ class DocumentServiceIntegrationTest {
                 "second-content".getBytes(StandardCharsets.UTF_8)
         );
 
-        var firstResult = mockMvc.perform(multipart(ENDPOINT).file(initialFile).with(httpBasic("admin", "admin")))
+        var firstResult = mockMvc.perform(multipart(ENDPOINT).file(initialFile).with(httpBasic(DEMO_USER, DEMO_PASSWORD)))
                 .andExpect(status().isAccepted())
                 .andReturn();
-        var secondResult = mockMvc.perform(multipart(ENDPOINT).file(updatedFile).with(httpBasic("admin", "admin")))
+        var secondResult = mockMvc.perform(multipart(ENDPOINT).file(updatedFile).with(httpBasic(DEMO_USER, DEMO_PASSWORD)))
                 .andExpect(status().isAccepted())
                 .andReturn();
 
@@ -216,6 +250,92 @@ class DocumentServiceIntegrationTest {
         Assertions.assertThat(outboxEventRepository.count()).isEqualTo(2);
         var document = documentRepository.findById(UUID.fromString(firstDocumentId)).orElseThrow();
         Assertions.assertThat(document.getSize()).isEqualTo(updatedFile.getSize());
+    }
+
+    @Test
+    void createsTemporaryAccountWithoutPersonalData() throws Exception {
+        var result = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/auth/temporary"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.username").isNotEmpty())
+                .andExpect(jsonPath("$.password").isNotEmpty())
+                .andExpect(jsonPath("$.expiresAt").isNotEmpty())
+                .andReturn();
+
+        for (int i = 1; i < 5; i++) {
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                            .post("/api/v1/auth/temporary"))
+                    .andExpect(status().isCreated());
+        }
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/auth/temporary"))
+                .andExpect(status().isTooManyRequests());
+
+        var created = objectMapper.readTree(result.getResponse().getContentAsString());
+        String username = created.get("username").asText();
+        String password = created.get("password").asText();
+        var saved = temporaryAccountRepository.findById(username).orElseThrow();
+        Assertions.assertThat(saved.getPasswordHash()).isNotEqualTo(password);
+        Assertions.assertThat(passwordEncoder.matches(password, saved.getPasswordHash())).isTrue();
+        mockMvc.perform(get("/api/v1/auth/me").with(httpBasic(username, password)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value(username));
+
+        saved.setExpiresAt(Instant.now().minusSeconds(1));
+        temporaryAccountRepository.save(saved);
+        mockMvc.perform(get("/api/v1/auth/me").with(httpBasic(username, password)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void sameFilenameIsIsolatedBetweenAccounts() throws Exception {
+        String otherUser = "demo-another-account";
+        String otherPassword = "another-password";
+        temporaryAccountRepository.save(new TemporaryAccountEntity(otherUser,
+                passwordEncoder.encode(otherPassword), Instant.now(), Instant.now().plus(Duration.ofDays(1))));
+        var firstFile = new MockMultipartFile("file", "shared.txt", "text/plain", "one".getBytes());
+        var secondFile = new MockMultipartFile("file", "shared.txt", "text/plain", "two".getBytes());
+
+        mockMvc.perform(multipart(ENDPOINT).file(firstFile).with(httpBasic(DEMO_USER, DEMO_PASSWORD)))
+                .andExpect(status().isAccepted());
+        mockMvc.perform(multipart(ENDPOINT).file(secondFile).with(httpBasic(otherUser, otherPassword)))
+                .andExpect(status().isAccepted());
+
+        Assertions.assertThat(documentRepository.findByOwnerId(DEMO_USER)).hasSize(1);
+        Assertions.assertThat(documentRepository.findByOwnerId(otherUser)).hasSize(1);
+        Assertions.assertThat(documentRepository.findByOwnerId(DEMO_USER).getFirst().getId())
+                .isNotEqualTo(documentRepository.findByOwnerId(otherUser).getFirst().getId());
+    }
+
+    @Test
+    void cleanupRemovesExpiredAccountFilesDocumentsIndexAndConversations() throws Exception {
+        var file = new MockMultipartFile("file", "expire.txt", "text/plain", "temporary content".getBytes());
+        var upload = mockMvc.perform(multipart(ENDPOINT).file(file).with(httpBasic(DEMO_USER, DEMO_PASSWORD)))
+                .andExpect(status().isAccepted()).andReturn();
+        UUID documentId = UUID.fromString(objectMapper.readTree(upload.getResponse().getContentAsString())
+                .get("id").asText());
+        var document = documentRepository.findById(documentId).orElseThrow();
+        var filePath = Path.of("target/test-storage").resolve(document.getStorageKey());
+        Assertions.assertThat(Files.exists(filePath)).isTrue();
+
+        jdbcClient.sql("INSERT INTO indexing_service.indexed_documents (document_id, owner_id) VALUES (:id, :owner)")
+                .param("id", documentId).param("owner", DEMO_USER).update();
+        jdbcClient.sql("INSERT INTO rag_service.rag_conversations (id, user_id) VALUES (:id, :owner)")
+                .param("id", UUID.randomUUID()).param("owner", DEMO_USER).update();
+        jdbcClient.sql("UPDATE demo_accounts SET expires_at = :expiredAt WHERE username = :username")
+                .param("expiredAt", OffsetDateTime.now(ZoneOffset.UTC).minusSeconds(1))
+                .param("username", DEMO_USER).update();
+
+        expiredDemoAccountCleanup.cleanupExpiredAccounts();
+
+        Assertions.assertThat(temporaryAccountRepository.findById(DEMO_USER)).isEmpty();
+        Assertions.assertThat(documentRepository.findById(documentId)).isEmpty();
+        Assertions.assertThat(Files.exists(filePath)).isFalse();
+        Assertions.assertThat(outboxEventRepository.count()).isZero();
+        Assertions.assertThat(jdbcClient.sql("SELECT COUNT(*) FROM indexing_service.indexed_documents")
+                .query(Long.class).single()).isZero();
+        Assertions.assertThat(jdbcClient.sql("SELECT COUNT(*) FROM rag_service.rag_conversations")
+                .query(Long.class).single()).isZero();
     }
 
     private Properties consumerProperties() {

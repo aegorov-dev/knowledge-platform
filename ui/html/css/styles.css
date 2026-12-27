@@ -31,6 +31,28 @@ header h1 { font-size: 1.2rem; margin: 0; }
 
 .auth { display: flex; align-items: center; gap: 1rem; }
 
+[hidden] { display: none !important; }
+.auth-card { max-width: 440px; margin: 8vh auto 1.5rem; padding: 2rem; }
+.auth-card h2, .welcome h2 { margin: 0.25rem 0 0.5rem; }
+.auth-card > .muted { line-height: 1.5; }
+.eyebrow { margin: 0; color: var(--accent); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; }
+.small { font-size: 0.78rem; }
+.auth-form { display: grid; gap: 0.5rem; margin-top: 1.5rem; }
+.auth-form label { margin-top: 0.35rem; font-size: 0.88rem; }
+.auth-form input { width: 100%; }
+.auth-form button { justify-self: end; min-width: 120px; margin-top: 0.6rem; }
+.auth-divider { display: flex; align-items: center; gap: 0.8rem; margin: 1.15rem 0; color: var(--muted); font-size: 0.8rem; }
+.auth-divider::before, .auth-divider::after { content: ""; height: 1px; flex: 1; background: #334155; }
+.secondary { background: transparent; border: 1px solid #475569; color: var(--text); }
+.auth-card > .secondary { width: 100%; }
+.credentials-notice { margin-top: 1rem; padding: 1rem; border: 1px solid #3b82a0; border-radius: 6px; background: var(--panel-2); }
+.credentials-notice h3 { margin-top: 0; }
+.credentials-notice label { display: block; margin: 0.65rem 0 0.3rem; font-size: 0.82rem; }
+.credentials-notice input { width: 100%; }
+.credentials-notice button { width: 100%; margin-top: 0.8rem; }
+.welcome { display: flex; align-items: center; justify-content: space-between; }
+.welcome .muted { margin: 0.45rem 0 0; }
+
 main { max-width: 1000px; margin: 1.5rem auto; padding: 0 1rem; }
 
 .panel {
@@ -48,7 +70,7 @@ main { max-width: 1000px; margin: 1.5rem auto; padding: 0 1rem; }
 
 form { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 
-input[type=text], input[type=file], select {
+input[type=text], input[type=password], input[type=file], select {
   background: var(--panel-2);
   color: var(--text);
   border: 1px solid #475569;
@@ -56,7 +78,7 @@ input[type=text], input[type=file], select {
   padding: 0.5rem 0.6rem;
 }
 
-input[type=text] { flex: 1; min-width: 200px; }
+input[type=text], input[type=password] { flex: 1; min-width: 200px; }
 
 button {
   background: var(--accent);

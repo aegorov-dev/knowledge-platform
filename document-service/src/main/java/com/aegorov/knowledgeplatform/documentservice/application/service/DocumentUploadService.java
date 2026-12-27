@@ -31,7 +31,10 @@ public class DocumentUploadService {
     private final FileValidationServiceImpl fileValidationService;
 
     public DocumentUploadResponse upload(MultipartFile file) {
+        return upload(file, "legacy");
+    }
 
+    public DocumentUploadResponse upload(MultipartFile file, String ownerId) {
         fileValidationService.validate(isFilePresent()
                 .and(isContentTypePresent())
                 .and(isContentTypeSupported())
@@ -40,7 +43,9 @@ public class DocumentUploadService {
 
         var fileName = file.getOriginalFilename();
         var contentType = file.getContentType();
-        var uploadTarget = documentPersistenceService.resolveUploadTarget(fileName);
+        var uploadTarget = "legacy".equals(ownerId)
+                ? documentPersistenceService.resolveUploadTarget(fileName)
+                : documentPersistenceService.resolveUploadTarget(fileName, ownerId);
         var storageKey = uploadTarget.storageKey() != null
                 ? uploadTarget.storageKey()
                 : storageKey(uploadTarget.documentId(), fileName);
@@ -52,13 +57,12 @@ public class DocumentUploadService {
         }
 
         try {
-            return documentPersistenceService.createDocument(
-                    uploadTarget.documentId(),
-                    fileName,
-                    contentType,
-                    file.getSize(),
-                    storageKey
-            );
+            if ("legacy".equals(ownerId)) {
+                return documentPersistenceService.createDocument(uploadTarget.documentId(), fileName,
+                        contentType, file.getSize(), storageKey);
+            }
+            return documentPersistenceService.createDocument(uploadTarget.documentId(), fileName,
+                    contentType, file.getSize(), storageKey, ownerId);
         } catch (RuntimeException ex) {
             cleanupStoredFile(storageKey, ex);
             throw ex;

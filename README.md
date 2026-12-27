@@ -61,8 +61,8 @@ docker compose -f compose.full.yaml up --build
 Then:
 
 1. Open the UI at <http://localhost:8088>.
-2. Select the **admin** demo user (top-right) and **upload** a `.txt`, `.md`, or
-   `.pdf` document.
+2. Create a temporary account or sign in with its credentials, then **upload** a
+   `.txt`, `.md`, or `.pdf` document.
 3. Wait a few seconds for indexing (Kafka → embeddings → pgvector).
 4. Type a question and click **Ask**. The answer streams token-by-token; the right
    panel shows the retrieved **sources** (document id, chunk index, score, snippet)
@@ -74,21 +74,20 @@ model see [Providers](#providers-stub-ollama-openai-azure).
 Ports: UI `8088`, document-service `8080`, rag-service `8082`, PostgreSQL `5432`,
 Kafka `19092` (host).
 
-### Demo users and roles
+### Temporary demo accounts
 
-Credentials are intentionally visible — they are demo-only, not production auth.
+The UI creates a random username and password without asking for personal details.
+Accounts expire after 24 hours by default (`KNOWLEDGE_PLATFORM_DEMO_ACCOUNT_TTL`);
+every 15 minutes a scheduled cleanup removes expired accounts, uploaded files,
+indexed chunks, and chat history (`KNOWLEDGE_PLATFORM_DEMO_ACCOUNT_CLEANUP_DELAY`).
+Account creation is limited to five attempts per client IP per hour by default.
+Uploaded documents and retrieval results are scoped to the authenticated account.
+The browser keeps credentials in memory only for the current page session.
 
-| Username | Password | Role         | Can do                                            |
-|----------|----------|--------------|---------------------------------------------------|
-| `admin`  | `admin`  | `ROLE_ADMIN` | Upload documents **and** chat / query RAG         |
-| `user`   | `user`   | `ROLE_USER`  | Chat / query RAG and read own conversations       |
-
-Authorization is enforced by real authentication: the caller's username becomes the
-conversation owner (there is no client-supplied `X-User-Id` header).
-
-- `POST /api/v1/documents` → `ROLE_ADMIN`
-- `/api/v1/rag/**` → authenticated (`ROLE_USER` or `ROLE_ADMIN`)
-- actuator health/info and the UI static assets → permit all
+- `POST /api/v1/auth/temporary` creates an account and returns its credentials once.
+- `GET /api/v1/auth/me` validates credentials and returns the account expiry.
+- `POST /api/v1/documents` and `/api/v1/rag/**` require a valid temporary account.
+- actuator health/info and UI static assets are public.
 
 ## Providers (stub, Ollama, OpenAI, Azure)
 
@@ -332,13 +331,13 @@ Tests use Testcontainers for PostgreSQL (pgvector) and Kafka. Notable coverage:
   identical 768-dim vector, so query and stored embeddings are comparable)
 - Stub LLM stream: stable answer, cited source ids, multiple DELTAs
 - Chat NDJSON ordering (META → SOURCES → DELTA+ → DONE) and message persistence
-- Security: unauthenticated → 401/403; `ROLE_USER` cannot upload; conversation
-  ownership isolation
+- Security: unauthenticated → 401/403; account-scoped uploads and retrieval;
+  conversation ownership isolation
 
 ## Known limitations
 
-- Demo-grade security only: in-memory users, HTTP Basic, visible demo passwords —
-  not production auth (no OAuth2/OIDC, user store, or password hashing at scale)
+- Demo-grade security only: temporary accounts use HTTP Basic and expire after
+  24 hours; deploy behind HTTPS before exposing it publicly.
 - Providers default to offline stubs; Ollama and OpenAI are opt-in; Azure OpenAI
   is a non-functional placeholder
 - Outbox polling is intentionally simple and single-worker friendly

@@ -164,3 +164,67 @@ databaseChangeLog:
             columns:
               - column:
                   name: file_name
+
+  - changeSet:
+      id: 005-create-demo-accounts
+      author: aegorov
+      changes:
+        - createTable:
+            tableName: demo_accounts
+            columns:
+              - column:
+                  name: username
+                  type: VARCHAR(64)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: password_hash
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: expires_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+        - createIndex:
+            tableName: demo_accounts
+            indexName: idx_demo_accounts_expires_at
+            columns:
+              - column:
+                  name: expires_at
+
+  - changeSet:
+      id: 006-add-document-owner
+      author: aegorov
+      changes:
+        - addColumn:
+            tableName: documents
+            columns:
+              - column:
+                  name: owner_id
+                  type: VARCHAR(64)
+                  defaultValue: legacy
+                  constraints:
+                    nullable: false
+        - dropUniqueConstraint:
+            tableName: documents
+            constraintName: uq_documents_file_name
+        - addUniqueConstraint:
+            tableName: documents
+            columnNames: owner_id, file_name
+            constraintName: uq_documents_owner_file_name
+        - createIndex:
+            tableName: documents
+            indexName: idx_documents_owner_created_at
+            columns:
+              - column:
+                  name: owner_id
+              - column:
+                  name: created_at

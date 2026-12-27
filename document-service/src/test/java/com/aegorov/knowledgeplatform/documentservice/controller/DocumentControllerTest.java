@@ -17,12 +17,14 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.time.Instant;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -59,21 +61,25 @@ class DocumentControllerTest {
                 "hello".getBytes());
     }
 
+    private MockMultipartHttpServletRequestBuilder uploadRequest() {
+        return multipart(PATH).file(file()).principal(() -> "demo-test");
+    }
+
     @Test
     void uploadReturnsSuccessStatus() throws Exception {
         var response = new DocumentUploadResponse(
                 UUID.randomUUID(), FILE_NAME, DocumentStatus.UPLOADED, Instant.now());
-        when(documentUploadService.upload(any())).thenReturn(response);
+        when(documentUploadService.upload(any(), anyString())).thenReturn(response);
 
-        mockMvc.perform(multipart(PATH).file(file())).andExpect(status().isAccepted());
+        mockMvc.perform(uploadRequest()).andExpect(status().isAccepted());
     }
 
     @Test
     void unsupportedContentTypeReturns415() throws Exception {
-        when(documentUploadService.upload(any()))
+        when(documentUploadService.upload(any(), anyString()))
                 .thenThrow(new UnsupportedDocumentContentTypeException(MSG_BAD_TYPE));
 
-        mockMvc.perform(multipart(PATH).file(file()))
+        mockMvc.perform(uploadRequest())
                 .andExpect(status().isUnsupportedMediaType())
                 .andExpect(jsonPath(JSON_STATUS).value(415))
                 .andExpect(jsonPath(JSON_ERROR).value("Unsupported Media Type"))
@@ -83,10 +89,10 @@ class DocumentControllerTest {
 
     @Test
     void documentTooLargeReturns413() throws Exception {
-        when(documentUploadService.upload(any()))
+        when(documentUploadService.upload(any(), anyString()))
                 .thenThrow(new DocumentTooLargeException(MSG_TOO_BIG));
 
-        mockMvc.perform(multipart(PATH).file(file()))
+        mockMvc.perform(uploadRequest())
                 .andExpect(status().isContentTooLarge())
                 .andExpect(jsonPath(JSON_STATUS).value(413))
                 .andExpect(jsonPath(JSON_MESSAGE).value(MSG_TOO_BIG))
@@ -95,10 +101,10 @@ class DocumentControllerTest {
 
     @Test
     void maxUploadSizeExceededReturns413() throws Exception {
-        when(documentUploadService.upload(any()))
+        when(documentUploadService.upload(any(), anyString()))
                 .thenThrow(new MaxUploadSizeExceededException(10));
 
-        mockMvc.perform(multipart(PATH).file(file()))
+        mockMvc.perform(uploadRequest())
                 .andExpect(status().isContentTooLarge())
                 .andExpect(jsonPath(JSON_STATUS).value(413))
                 .andExpect(jsonPath(JSON_PATH).value(PATH));
@@ -106,10 +112,10 @@ class DocumentControllerTest {
 
     @Test
     void storageFailureReturns500() throws Exception {
-        when(documentUploadService.upload(any()))
+        when(documentUploadService.upload(any(), anyString()))
                 .thenThrow(new DocumentStorageException(MSG_DISK_FULL, new RuntimeException()));
 
-        mockMvc.perform(multipart(PATH).file(file()))
+        mockMvc.perform(uploadRequest())
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath(JSON_STATUS).value(500))
                 .andExpect(jsonPath(JSON_MESSAGE).value(MSG_DISK_FULL))
@@ -118,20 +124,20 @@ class DocumentControllerTest {
 
     @Test
     void illegalStateReturns500() throws Exception {
-        when(documentUploadService.upload(any()))
+        when(documentUploadService.upload(any(), anyString()))
                 .thenThrow(new IllegalStateException(MSG_BAD_STATE));
 
-        mockMvc.perform(multipart(PATH).file(file()))
+        mockMvc.perform(uploadRequest())
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath(JSON_STATUS).value(500));
     }
 
     @Test
     void illegalArgumentReturns400() throws Exception {
-        when(documentUploadService.upload(any()))
+        when(documentUploadService.upload(any(), anyString()))
                 .thenThrow(new IllegalArgumentException(MSG_BAD_ARG));
 
-        mockMvc.perform(multipart(PATH).file(file()))
+        mockMvc.perform(uploadRequest())
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath(JSON_STATUS).value(400))
                 .andExpect(jsonPath(JSON_MESSAGE).value(MSG_BAD_ARG))

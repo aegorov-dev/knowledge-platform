@@ -13,5 +13,9 @@ import java.util.List;
  */
 public interface ChunkRetriever {
 
-    List<RetrievedChunk> search(float[] queryEmbedding, int topK);
+    List<RetrievedChunk> search(float[] queryEmbedding, int topK, String ownerId);
+
+    default List<RetrievedChunk> search(float[] queryEmbedding, int topK) {
+        return search(queryEmbedding, topK, "legacy");
+    }
 }
