@@ -32,5 +32,7 @@ jobs:
           node-version: '22'
       - name: Check UI JavaScript syntax
         run: node --check ui/html/js/app.js
+      - name: Validate VDS Compose configuration
+        run: docker compose --env-file deploy/.env.vds.example -f compose.vds.yaml config --quiet
       - name: Run Maven verification
         run: ./mvnw --batch-mode --no-transfer-progress verify

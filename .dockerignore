@@ -1,6 +1,7 @@
 **/target/
 **/data/
 .git/
+.github/
 .idea/
 *.iml
 .mvn/wrapper/maven-wrapper.jar
@@ -8,3 +9,8 @@ ui/
 docs/
 *.md
 prompt*.txt
+**/.DS_Store
+**/node_modules/
+**/package-lock.json
+secret_open_ai
+deploy/.env.vds

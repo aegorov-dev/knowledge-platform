@@ -1,0 +1,130 @@
+name: knowledge-platform-demo
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${KP_POSTGRES_DB:?Set KP_POSTGRES_DB in the VDS environment file}
+      POSTGRES_USER: ${KP_POSTGRES_USER:?Set KP_POSTGRES_USER in the VDS environment file}
+      POSTGRES_PASSWORD: ${KP_POSTGRES_PASSWORD:?Set KP_POSTGRES_PASSWORD in the VDS environment file}
+    command: ["postgres", "-c", "shared_buffers=96MB", "-c", "max_connections=40"]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  kafka:
+    image: apache/kafka-native:latest
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: CONTROLLER://:9093,INTERNAL://:9092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_HEAP_OPTS: -Xms96m -Xmx192m
+    mem_limit: 320m
+
+  document-service:
+    build:
+      context: .
+      dockerfile: document-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${KP_POSTGRES_DB:?Set KP_POSTGRES_DB in the VDS environment file}
+      SPRING_DATASOURCE_USERNAME: ${KP_POSTGRES_USER:?Set KP_POSTGRES_USER in the VDS environment file}
+      SPRING_DATASOURCE_PASSWORD: ${KP_POSTGRES_PASSWORD:?Set KP_POSTGRES_PASSWORD in the VDS environment file}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_SERVLET_MULTIPART_MAX_FILE_SIZE: 10MB
+      SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE: 10MB
+      KNOWLEDGE_PLATFORM_DOCUMENTS_MAX_SIZE: 10MB
+      KNOWLEDGE_PLATFORM_STORAGE_ROOT: /var/lib/knowledge-platform/storage
+      JAVA_TOOL_OPTIONS: -Xms32m -Xmx128m -XX:+ExitOnOutOfMemoryError
+    volumes:
+      - uploads:/var/lib/knowledge-platform/storage
+    mem_limit: 224m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/localhost/8080'"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+
+  indexing-service:
+    build:
+      context: .
+      dockerfile: indexing-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${KP_POSTGRES_DB:?Set KP_POSTGRES_DB in the VDS environment file}
+      SPRING_DATASOURCE_USERNAME: ${KP_POSTGRES_USER:?Set KP_POSTGRES_USER in the VDS environment file}
+      SPRING_DATASOURCE_PASSWORD: ${KP_POSTGRES_PASSWORD:?Set KP_POSTGRES_PASSWORD in the VDS environment file}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KNOWLEDGE_PLATFORM_STORAGE_ROOT: /var/lib/knowledge-platform/storage
+      KNOWLEDGE_PLATFORM_EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-stub}
+      JAVA_TOOL_OPTIONS: -Xms32m -Xmx144m -XX:+ExitOnOutOfMemoryError
+    volumes:
+      - uploads:/var/lib/knowledge-platform/storage
+    mem_limit: 256m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+
+  rag-service:
+    build:
+      context: .
+      dockerfile: rag-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${KP_POSTGRES_DB:?Set KP_POSTGRES_DB in the VDS environment file}
+      SPRING_DATASOURCE_USERNAME: ${KP_POSTGRES_USER:?Set KP_POSTGRES_USER in the VDS environment file}
+      SPRING_DATASOURCE_PASSWORD: ${KP_POSTGRES_PASSWORD:?Set KP_POSTGRES_PASSWORD in the VDS environment file}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-stub}
+      LLM_PROVIDER: ${LLM_PROVIDER:-stub}
+      JAVA_TOOL_OPTIONS: -Xms32m -Xmx128m -XX:+ExitOnOutOfMemoryError
+    mem_limit: 224m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/localhost/8082'"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+
+  ui:
+    build:
+      context: ./ui
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18088:80"
+    mem_limit: 48m
+    depends_on:
+      document-service:
+        condition: service_healthy
+      rag-service:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  uploads:
