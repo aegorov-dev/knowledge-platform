@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: demo-auth-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   verify:
@@ -36,3 +36,61 @@ jobs:
         run: docker compose --env-file deploy/.env.vds.example -f compose.vds.yaml config --quiet
       - name: Run Maven verification
         run: ./mvnw --batch-mode --no-transfer-progress verify
+
+  deploy:
+    name: Deploy demo to firstvds
+    needs: verify
+    if: github.ref == 'refs/heads/feature/demo-temporary-auth'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: firstvds-demo
+    concurrency:
+      group: firstvds-demo
+      cancel-in-progress: false
+    steps:
+      - name: Check out verified commit
+        uses: actions/checkout@v5
+
+      - name: Configure pinned SSH access
+        env:
+          FIRSTVDS_DEPLOY_KEY: ${{ secrets.FIRSTVDS_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$FIRSTVDS_DEPLOY_KEY" ]; then
+            echo "FIRSTVDS_DEPLOY_KEY is missing from the firstvds-demo environment." >&2
+            exit 1
+          fi
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$FIRSTVDS_DEPLOY_KEY" > "$HOME/.ssh/id_ed25519"
+          chmod 600 "$HOME/.ssh/id_ed25519"
+          install -m 600 deploy/firstvds_known_hosts "$HOME/.ssh/known_hosts"
+
+      - name: Transfer verified source without touching server secrets
+        run: |
+          set -euo pipefail
+          git archive --format=tar "$GITHUB_SHA" | ssh \
+            -i "$HOME/.ssh/id_ed25519" \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            deploy@141.133.187.236 \
+            'mkdir -p /home/deploy/knowledge-platform-demo && chmod 700 /home/deploy/knowledge-platform-demo && tar -xf - -C /home/deploy/knowledge-platform-demo'
+
+      - name: Build and restart Compose services
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/id_ed25519" \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            deploy@141.133.187.236 \
+            'cd /home/deploy/knowledge-platform-demo && test -s deploy/.env.vds && COMPOSE_PARALLEL_LIMIT=1 docker compose --env-file deploy/.env.vds -f compose.vds.yaml build && docker compose --env-file deploy/.env.vds -f compose.vds.yaml up -d'
+
+      - name: Smoke test public demo and API auth
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            https://yexu.ink/demo/ -o /dev/null
+          status="$(curl --silent --show-error -o /dev/null -w '%{http_code}' \
+            https://yexu.ink/api/v1/auth/me)"
+          test "$status" = 401
