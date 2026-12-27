@@ -7,7 +7,7 @@
 ## Подготовка
 
 На сервере firstvds нужны Docker Engine и Compose plugin. Создайте каталог
-`/opt/knowledge-platform-demo`, скопируйте в него содержимое этой ветки и
+`/home/deploy/knowledge-platform-demo`, скопируйте в него содержимое этой ветки и
 создайте файл окружения `deploy/.env.vds` с отдельным длинным паролем БД.
 Файл окружения не добавлять в Git.
 
