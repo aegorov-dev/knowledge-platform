@@ -36,3 +36,7 @@ build/
 prompt.txt
 prompt-v2.txt
 plan.md
+
+# Local secrets
+secret_open_ai
+deploy/.env.vds

@@ -1,9 +1,16 @@
 name: knowledge-platform-demo
 
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_DB: ${KP_POSTGRES_DB:?Set KP_POSTGRES_DB in the VDS environment file}
       POSTGRES_USER: ${KP_POSTGRES_USER:?Set KP_POSTGRES_USER in the VDS environment file}
@@ -21,6 +28,7 @@ services:
   kafka:
     image: apache/kafka-native:latest
     restart: unless-stopped
+    logging: *default-logging
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -43,13 +51,15 @@ services:
       context: .
       dockerfile: document-service/Dockerfile
     restart: unless-stopped
+    logging: *default-logging
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${KP_POSTGRES_DB:?Set KP_POSTGRES_DB in the VDS environment file}
       SPRING_DATASOURCE_USERNAME: ${KP_POSTGRES_USER:?Set KP_POSTGRES_USER in the VDS environment file}
       SPRING_DATASOURCE_PASSWORD: ${KP_POSTGRES_PASSWORD:?Set KP_POSTGRES_PASSWORD in the VDS environment file}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_SERVLET_MULTIPART_MAX_FILE_SIZE: 10MB
-      SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE: 10MB
+      SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE: 11MB
       KNOWLEDGE_PLATFORM_DOCUMENTS_MAX_SIZE: 10MB
       KNOWLEDGE_PLATFORM_STORAGE_ROOT: /var/lib/knowledge-platform/storage
       JAVA_TOOL_OPTIONS: -Xms32m -Xmx128m -XX:+ExitOnOutOfMemoryError
@@ -72,13 +82,18 @@ services:
       context: .
       dockerfile: indexing-service/Dockerfile
     restart: unless-stopped
+    logging: *default-logging
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${KP_POSTGRES_DB:?Set KP_POSTGRES_DB in the VDS environment file}
       SPRING_DATASOURCE_USERNAME: ${KP_POSTGRES_USER:?Set KP_POSTGRES_USER in the VDS environment file}
       SPRING_DATASOURCE_PASSWORD: ${KP_POSTGRES_PASSWORD:?Set KP_POSTGRES_PASSWORD in the VDS environment file}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       KNOWLEDGE_PLATFORM_STORAGE_ROOT: /var/lib/knowledge-platform/storage
       KNOWLEDGE_PLATFORM_EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-stub}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
+      OPENAI_EMBEDDING_DIMENSIONS: "768"
       JAVA_TOOL_OPTIONS: -Xms32m -Xmx144m -XX:+ExitOnOutOfMemoryError
     volumes:
       - uploads:/var/lib/knowledge-platform/storage
@@ -94,10 +109,17 @@ services:
       context: .
       dockerfile: rag-service/Dockerfile
     restart: unless-stopped
+    logging: *default-logging
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${KP_POSTGRES_DB:?Set KP_POSTGRES_DB in the VDS environment file}
       SPRING_DATASOURCE_USERNAME: ${KP_POSTGRES_USER:?Set KP_POSTGRES_USER in the VDS environment file}
       SPRING_DATASOURCE_PASSWORD: ${KP_POSTGRES_PASSWORD:?Set KP_POSTGRES_PASSWORD in the VDS environment file}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-4o-mini}
+      OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
+      OPENAI_EMBEDDING_DIMENSIONS: "768"
+      EMBEDDING_DIMENSIONS: "768"
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-stub}
       LLM_PROVIDER: ${LLM_PROVIDER:-stub}
       JAVA_TOOL_OPTIONS: -Xms32m -Xmx128m -XX:+ExitOnOutOfMemoryError
@@ -116,6 +138,7 @@ services:
       context: ./ui
       dockerfile: Dockerfile
     restart: unless-stopped
+    logging: *default-logging
     ports:
       - "127.0.0.1:18088:80"
     mem_limit: 48m

@@ -39,13 +39,15 @@
 
     <div id="appPanel" hidden>
     <section class="welcome panel">
-      <div><p class="eyebrow">ВАШЕ ПРОСТРАНСТВО</p><h2>Здравствуйте!</h2><p id="whoami" class="muted"></p></div>
+      <div><p class="eyebrow">ВАШЕ ПРОСТРАНСТВО</p><h2>Здравствуйте!</h2><p id="whoami" class="muted"></p><p id="modelInfo" class="muted small"></p></div>
       <button type="button" class="secondary" id="logoutBtn">Выйти</button>
     </section>
     <section class="panel">
       <h2>1. Загрузите документ</h2>
       <form id="uploadForm">
-        <input type="file" id="file" required />
+        <label for="file">Выберите документ</label>
+        <input type="file" id="file" accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" aria-describedby="fileHelp" required />
+        <p id="fileHelp" class="muted small">PDF, TXT или Markdown (.md), до 10 МиБ. Для PDF нужен текстовый слой.</p>
         <button type="submit">Загрузить</button>
       </form>
       <p id="uploadStatus" class="status"></p>

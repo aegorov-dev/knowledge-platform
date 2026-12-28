@@ -28,6 +28,16 @@ async function signIn(username, password) {
   $("appPanel").hidden = false;
   $("credentialsNotice").hidden = true;
   showStatus("");
+  $("modelInfo").textContent = "";
+  try {
+    const infoResponse = await fetch("/api/v1/rag/model-info", { headers: { Authorization: authHeader() } });
+    if (!infoResponse.ok) return;
+    const info = await infoResponse.json();
+    if (!credentials || credentials.username !== username) return;
+    $("modelInfo").textContent = `Ответы: ${info.chatModel || info.chatProvider}. Поиск: ${info.embeddingModel || info.embeddingProvider}, ${info.dimensions} измерений. Модели задаёт администратор.${info.chatProvider === "openai" || info.embeddingProvider === "openai" ? " Данные передаются OpenAI." : ""}`;
+  } catch {
+    // Model information is optional for the demo.
+  }
 }
 
 $("loginForm").addEventListener("submit", async (event) => {
@@ -78,6 +88,7 @@ $("copyCredentials").addEventListener("click", async () => {
 
 $("logoutBtn").addEventListener("click", () => {
   credentials = null;
+  $("modelInfo").textContent = "";
   conversationId = null;
   $("appPanel").hidden = true;
   $("authPanel").hidden = false;
@@ -103,10 +114,17 @@ $("uploadForm").addEventListener("submit", async (e) => {
   const file = $("file").files[0];
   const status = $("uploadStatus");
   if (!file) return;
+  const extension = file.name.split(".").pop().toLowerCase();
+  const mimeTypes = { pdf: "application/pdf", txt: "text/plain", md: "text/markdown" };
+  if (!Object.hasOwn(mimeTypes, extension) || file.size === 0 || file.size > 10 * 1024 * 1024) {
+    status.className = "status error";
+    status.textContent = "Выберите непустой PDF, TXT или Markdown размером до 10 МиБ.";
+    return;
+  }
   status.className = "status";
   status.textContent = "Uploading…";
   const body = new FormData();
-  body.append("file", file);
+  body.append("file", new Blob([file], { type: mimeTypes[extension] }), file.name);
   try {
     const res = await fetch("/api/v1/documents", {
       method: "POST",
